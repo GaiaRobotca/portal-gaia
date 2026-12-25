@@ -401,6 +401,7 @@ body.light .sidebar{box-shadow:2px 0 16px rgba(0,0,0,.06)}
 body.light .login-box{box-shadow:0 8px 32px rgba(0,0,0,.10)}
 body.light .toast{box-shadow:0 7px 20px rgba(0,0,0,.12)}
 body.light input,body.light select,body.light textarea{background:#fff;color:var(--text)}
+.cal-ev.ev-academico { color:#b8a3ff; border-left:2px solid #b8a3ff; }
 </style>
 </head>
 <body>
@@ -561,6 +562,8 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
       </aside>
       <div id="home-alert-banner"></div>
       <div class="grid g4" style="margin-bottom:18px" id="home-stats"></div>
+      <div id="home-academic"></div>
+      <div id="home-annual"></div>
       <div id="team-columns" style="display:flex;gap:16px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;align-items:center">
         <div style="font-size:10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.07em;margin-right:4px">Legenda:</div>
@@ -585,6 +588,8 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
     <div id="pg-calendar" class="pg">
       <div class="ph"><div class="ph-top"><div class="pt">📅 Calendário</div><div id="cal-btn"></div></div></div>
       <div id="cal-alert-banners"></div>
+      <div id="cal-filters"></div>
+      <div id="cal-academic"></div>
       <div class="cal-wrap">
         <div class="cal-hd">
           <div class="cal-month" id="cal-month-lbl"></div>
@@ -689,11 +694,12 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
         </div>
         <div class="ps">Horas adicionadas automaticamente · Clique em uma reunião para ver participantes</div>
       </div>
+      <div id="att-annual-picker"></div>
       <div id="att-export" class="card" hidden style="margin-bottom:18px">
         <div class="frow">
           <label class="fg" style="flex:1"><span class="lbl">Período da planilha</span>
             <select id="att-period" onchange="updateAttendancePeriod()">
-              <option value="1">Último mês</option><option value="6">Últimos 6 meses</option>
+              <option value="cycle">Ano selecionado</option><option value="1">Último mês</option><option value="6">Últimos 6 meses</option>
               <option value="12">Últimos 12 meses</option><option value="all">Todo o histórico</option>
               <option value="custom">Intervalo personalizado</option>
             </select>
@@ -727,10 +733,6 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
       <div class="ph">
         <div class="ph-top">
           <div class="pt">⏱ Horas</div>
-          <div style="display:flex;gap:8px">
-            <button class="btn btn-ghost btn-sm" onclick="exportHoursCSV()">📥 CSV</button>
-            <button class="btn btn-ghost btn-sm" onclick="openModal('modal-hrs-goal')">🎯 Meta</button>
-          </div>
         </div>
       </div>
       <div id="hours-content"></div>
@@ -953,7 +955,7 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
     <div class="frow">
       <div class="fg"><label class="lbl">Data</label><input type="date" id="cal-date"></div>
       <div class="fg"><label class="lbl">Horário</label><input type="time" id="cal-time"></div>
-      <div class="fg"><label class="lbl">Tipo</label><select id="cal-type"><option value="reuniao">Reunião</option><option value="entrega">Entrega/Prazo</option><option value="evento">Evento</option><option value="outro">Outro</option></select></div>
+      <div class="fg"><label class="lbl">Tipo</label><select id="cal-type"><option value="reuniao">Reunião</option><option value="entrega">Entrega/Prazo</option><option value="evento">Evento</option><option value="capacitacao">Capacitação</option><option value="projeto">Projeto</option><option value="competicao">Competição</option><option value="outro">Outro</option></select></div>
     </div>
     <div class="fg"><label class="lbl">Descrição</label><input type="text" id="cal-desc" placeholder="Opcional..."></div>
     <div style="background:rgba(255,209,102,.05);border:1px solid rgba(255,209,102,.2);border-radius:var(--r);padding:13px;margin-bottom:14px">
@@ -998,13 +1000,6 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
   </div>
 </div>
 
-<div id="modal-hrs-goal" class="modal-ov">
-  <div class="modal">
-    <div class="modal-hd"><div class="modal-title">🎯 Meta de Horas</div><div class="modal-x" onclick="closeModal('modal-hrs-goal')">✕</div></div>
-    <div class="fg"><label class="lbl">Meta por Membro (horas totais do ciclo)</label><input type="number" id="goal-val" value="20" min="1" max="999"></div>
-    <div class="modal-ft"><button class="btn btn-ghost btn-sm" onclick="closeModal('modal-hrs-goal')">Cancelar</button><button class="btn btn-green btn-sm" onclick="saveHrsGoal()">Salvar</button></div>
-  </div>
-</div>
 
 <div id="modal-reward" class="modal-ov">
   <div class="modal">
@@ -1019,6 +1014,9 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
 <div id="toast-c"></div>
 
 <script src="attendance.js"></script>
+<script src="annual-cycles.js"></script>
+<script src="annual-views.js"></script>
+<script src="uftm-calendar.js"></script>
 <script>
 // ══════════════════════════════════════════════════════
 // FIREBASE
@@ -1130,9 +1128,10 @@ function portalData() {
   return { members:M, tasks:T, submissions:S, rewards:R, memberPoints:MP,
     notices:NOT, calEvents:CAL, emailConfig:ECFG, hoursGoal:HG, hoursLog:HL };
 }
-let synced = {};
+let synced = {}, annualSnapshot = {};
 DB.on('value', snap => {
   const d = snap.val();
+  annualSnapshot = d?.members ? d : {};
   if (d && d.members) {
     M    = d.members.map(m=>({...m, hours:m.hours||0, email:m.email||'', claimedByList:m.claimedByList||[], maxClaim:m.maxClaim||1}));
     T    = (d.tasks||[]).map(t=>({...t, claimedByList:t.claimedByList||[], maxClaim:t.maxClaim||1, submittedBy:t.submittedBy||[]}));
@@ -1145,10 +1144,11 @@ DB.on('value', snap => {
     ECFG = d.emailConfig||{serviceId:'',templateId:'',publicKey:'',configured:false};
     HG   = d.hoursGoal||20;
     HL   = d.hoursLog||[];
+    annualCycles = d.annualCycles || {};
   } else {
     M  = JSON.parse(JSON.stringify(INIT_MEMBERS));
     T  = JSON.parse(JSON.stringify(INIT_TASKS));
-    S=[]; R=[]; ATT=[]; NOT=[]; CAL=[]; HL=[];
+    S=[]; R=[]; ATT=[]; NOT=[]; CAL=[]; HL=[]; annualCycles={};
     M.forEach(m=>{ MP[m.id]=m.pts; });
     DB.transaction(current => current?.members ? current : { ...current, ...portalData() },
       undefined, false).catch(error => console.error('Falha ao inicializar o portal', error));
@@ -1183,6 +1183,8 @@ function save() {
   const operation = removed.length || added.length || edits.size || logs.length
     ? DB.transaction(data => {
       if (!data?.members) return;
+      if (logs.some(log => data.annualCycles?.[GaiaCycles.yearOf(log.date)]?.closedAt ||
+        log.id && (data.hoursLog || []).some(existing => existing?.id === log.id))) return;
       const latest = data.members.filter(m => m && !removed.includes(m.id)).map(m => {
         const fields = edits.get(m.id);
         if (!fields) return m;
@@ -1227,7 +1229,7 @@ const dateAddDays = (dateStr, days) => {
   d.setDate(d.getDate() + days);
   return d.toISOString().split('T')[0];
 };
-const todayStr = () => new Date().toISOString().split('T')[0];
+const todayStr = () => GaiaAttendance.today();
 
 // ── CARGO HELPERS (novo sistema) ──
 const CARGO_MAP = {
@@ -1436,6 +1438,8 @@ function updateBadges() {
 // HOME
 // ══════════════════════════════════════════════════════
 function renderHome() {
+  renderAnnual('home-annual');
+  renderAcademicUpcoming('home-academic');
   renderAlertBanners('home-alert-banner');
   const allPts=M.reduce((s,m)=>s+(MP[m.id]||m.pts),0);
   const done=T.filter(t=>t.status==='done').length;
@@ -1444,7 +1448,7 @@ function renderHome() {
     <div class="card card-sm"><div class="cl">Membros</div><div class="cv cv-sm">${M.length}</div></div>
     <div class="card card-sm"><div class="cl">Pontos Totais</div><div class="cv cv-sm" style="color:var(--accent)">${allPts}</div></div>
     <div class="card card-sm"><div class="cl">Tarefas Concluídas</div><div class="cv cv-sm" style="color:var(--green)">${done}</div><div style="font-size:11px;color:var(--dim)">de ${T.length}</div></div>
-    <div class="card card-sm"><div class="cl">Horas Certificado</div><div class="cv cv-sm" style="color:#bb86fc">${totalH}h</div></div>`;
+    <div class="card card-sm"><div class="cl">Saldo acumulado de horas</div><div class="cv cv-sm" style="color:#bb86fc">${totalH}h</div></div>`;
 
   // Agrupamento por cargo
   const CARGO_ORDER = ['adm','gestao','programacao','eletronica','estrutura','marketing','trainees','geral'];
@@ -1541,6 +1545,13 @@ function deleteNotice(id){ if(!confirm('Excluir aviso?'))return; NOT=NOT.filter(
 function renderCalendar() {
   el('cal-btn').innerHTML=CU.isAdmin?`<button class="btn btn-blue btn-sm" onclick="openModal('modal-cal')">+ Evento</button>`:'';
   renderAlertBanners('cal-alert-banners');
+  el('cal-filters').innerHTML = '<label class="fg"><span class="lbl">Categoria</span><select onchange="calendarCategory=this.value;renderCalendar()">' +
+    Object.entries({all:'Todos os eventos',academico:'Acadêmico UFTM',reuniao:'Reuniões GAIA',capacitacao:'Capacitações',
+      projeto:'Projetos',competicao:'Competições',entrega:'Prazos importantes'}).map(([key, name]) =>
+      '<option value="' + key + '"' + (key === calendarCategory ? ' selected' : '') + '>' + name + '</option>').join('') +
+      '</select></label>';
+  el('cal-academic').hidden = !['all', 'academico'].includes(calendarCategory);
+  renderAcademicUpcoming('cal-academic');
   renderCalGrid();
   renderUpcoming();
 }
@@ -1551,14 +1562,15 @@ function renderCalGrid() {
   const today=todayStr();
   const fd=new Date(calY,calMo,1).getDay(), dim=new Date(calY,calMo+1,0).getDate(), dimp=new Date(calY,calMo,0).getDate();
   const days=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const events=visibleCalendarEvents();
   let h=days.map(d=>`<div class="cal-dh">${d}</div>`).join('');
   for(let i=fd-1;i>=0;i--) h+=`<div class="cal-day other"><div class="cal-dn">${dimp-i}</div></div>`;
   for(let d=1;d<=dim;d++){
     const ds=`${calY}-${String(calMo+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const evs=CAL.filter(e=>e.date===ds);
-    const alertsOnDay=CAL.filter(ev=>{ if(!ev.alertDays)return false; return dateAddDays(ev.date,-ev.alertDays)===ds; });
-    let evH=evs.slice(0,2).map(e=>`<div class="cal-ev ev-${e.type}">● ${e.title}${e.time?' '+e.time:''}</div>`).join('');
-    if(alertsOnDay.length) evH+=alertsOnDay.map(ev=>`<div class="cal-ev ev-alerta">⏰ ${ev.title}</div>`).join('');
+    const evs=events.filter(e=>e.date<=ds && (e.endDate || e.date)>=ds);
+    const alertsOnDay=events.filter(ev=>{ if(!ev.alertDays)return false; return dateAddDays(ev.date,-ev.alertDays)===ds; });
+    let evH=evs.slice(0,2).map(e=>`<div class="cal-ev ev-${annualEscape(e.type)}">● ${annualEscape(e.title)}${e.time?' '+e.time:''}</div>`).join('');
+    if(alertsOnDay.length) evH+=alertsOnDay.map(ev=>`<div class="cal-ev ev-alerta">⏰ ${annualEscape(ev.title)}</div>`).join('');
     if(evs.length>2) evH+=`<div style="font-size:9px;color:var(--muted)">+${evs.length-2}</div>`;
     const hasAlert = alertsOnDay.length > 0;
     h+=`<div class="cal-day${ds===today?' today':''}${evs.length?' has-ev':''}${hasAlert?' has-alert':''}" ${CU.isAdmin?`onclick="el('cal-date').value='${ds}';openModal('modal-cal')"`:''} style="${CU.isAdmin?'cursor:pointer':''}">
@@ -1570,9 +1582,9 @@ function renderCalGrid() {
 }
 function renderUpcoming() {
   const today=todayStr();
-  const list=CAL.filter(e=>e.date>=today).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,8);
-  const colors={reuniao:'var(--blue)',entrega:'var(--orange)',evento:'var(--green)',outro:'var(--dim)'};
-  const labels={reuniao:'Reunião',entrega:'Entrega',evento:'Evento',outro:'Outro'};
+  const list=visibleCalendarEvents().filter(e=>(e.endDate || e.date)>=today).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,8);
+  const colors={academico:'#b8a3ff',capacitacao:'var(--blue)',projeto:'var(--green)',competicao:'var(--orange)',reuniao:'var(--blue)',entrega:'var(--orange)',evento:'var(--green)',outro:'var(--dim)'};
+  const labels={academico:'Acadêmico UFTM',capacitacao:'Capacitação',projeto:'Projeto',competicao:'Competição',reuniao:'Reunião',entrega:'Entrega',evento:'Evento',outro:'Outro'};
   el('upcoming-events').innerHTML=list.length?list.map(e=>{
     const isToday = e.date === today;
     const alertLabel = e.alertDays ? `<span style="font-size:10px;color:var(--gold);margin-left:6px">⏰ alerta ${e.alertDays}d antes</span>` : '';
@@ -1580,13 +1592,17 @@ function renderUpcoming() {
       <div style="width:3px;height:38px;border-radius:3px;background:${colors[e.type]||'var(--dim)'};flex-shrink:0"></div>
       <div style="text-align:center;min-width:36px"><div style="font-family:'Syne',sans-serif;font-weight:700;font-size:18px;color:${isToday?'var(--blue)':colors[e.type]}">${e.date.split('-')[2]}</div><div style="font-size:9px;color:var(--muted);text-transform:uppercase">${['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][parseInt(e.date.split('-')[1])-1]}</div></div>
       <div style="flex:1">
-        <div style="font-size:13px;font-weight:500">${e.title}${isToday?'<span style="font-size:10px;color:var(--blue);margin-left:6px;font-weight:600">● HOJE</span>':''}</div>
-        ${e.time?`<div style="font-size:11px;color:var(--accent);font-weight:600;margin-top:2px">⏰ ${e.time}</div>`:''}
-        ${e.desc?`<div style="font-size:11px;color:var(--dim);margin-top:2px">${e.desc}</div>`:''}
+        <div style="font-size:13px;font-weight:500">${annualEscape(e.title)}${isToday?'<span style="font-size:10px;color:var(--blue);margin-left:6px;font-weight:600">● HOJE</span>':''}</div>
+        ${e.time?`<div style="font-size:11px;color:var(--accent);font-weight:600;margin-top:2px">⏰ ${annualEscape(e.time)}</div>`:''}
+        ${e.desc?`<div style="font-size:11px;color:var(--dim);margin-top:2px">${annualEscape(e.desc)}</div>`:''}
         ${alertLabel}
+        ${e.type === 'academico' ? `<div style="font-size:11px">${annualEscape(e.semester)} · ${annualEscape(e.audience)} ·
+          ${fmtDate(e.date)}${e.endDate !== e.date ? ' a ' + fmtDate(e.endDate) : ''} ·
+          ${e.source === GaiaUftm.events[0].source ? `<a href="${e.source}" target="_blank" rel="noopener">Fonte oficial</a>` : ''}
+          · Verificado em ${fmtDate(e.verified)}</div>` : ''}
       </div>
       <span class="tag" style="border-color:${colors[e.type]}33;color:${colors[e.type]};background:${colors[e.type]}15">${labels[e.type]}</span>
-      ${CU.isAdmin?`<span style="font-size:11px;color:var(--red);cursor:pointer;opacity:.5" onclick="deleteCalEvent('${e.id}')">🗑</span>`:''}
+      ${CU.isAdmin && typeof e.id === 'string' && /^[A-Za-z0-9_-]+$/.test(e.id) && !e.id.startsWith('uftm-2027-')?`<span style="font-size:11px;color:var(--red);cursor:pointer;opacity:.5" onclick="deleteCalEvent('${e.id}')">🗑</span>`:''}
     </div>`;
   }).join(''):`<div class="empty"><div class="empty-ico">📅</div>Nenhum evento futuro.</div>`;
 }
@@ -2092,6 +2108,7 @@ function resetAttendance() {
 }
 
 function renderAttendance() {
+  el('att-annual-picker').innerHTML = annualPicker();
   const allowed = !!CU?.isAdmin;
   el('att-form').hidden = !allowed;
   el('att-export-toggle').hidden = !allowed;
@@ -2167,7 +2184,7 @@ function toggleAllAtt() {
 function renderAttHistory() {
   const hist = el('att-history');
   if(!hist)return;
-  const list = [...ATT].reverse();
+  const list = ATT.filter(a => GaiaCycles.yearOf(a?.date) === annualYear()).slice().reverse();
   if(!list.length){ hist.innerHTML=`<div class="empty"><div class="empty-ico">📋</div>Nenhum registro ainda.</div>`; return; }
   hist.innerHTML = list.map((a, idx) => {
     const participantDetails = (a.members||[]).map(uid => {
@@ -2214,6 +2231,8 @@ async function deleteAtt(id) {
   try {
     const result = await DB.transaction(data => {
       if (!data?.members?.some(m => m?.id === adminId && m.isAdmin)) return;
+      const entry = (data.attendance || []).find(a => a?.id === id);
+      if (!entry || data.annualCycles?.[GaiaCycles.yearOf(entry.date)]?.closedAt) return;
       return { ...data, attendance: (data.attendance || []).filter(a => a.id !== id) };
     }, undefined, false);
     if (!result.committed) throw new Error('Exclusão cancelada');
@@ -2229,7 +2248,7 @@ async function saveAttendance() {
   const date = el('att-date').value;
   const desc = el('att-desc').value.trim();
   const hours = el('att-hrs').valueAsNumber;
-  if (!GaiaAttendance.validDate(date)) return toast('Selecione uma data válida.', 'err');
+  if (!GaiaAttendance.validDate(date) || date > GaiaAttendance.today()) return toast('Selecione uma data válida, até hoje.', 'err');
   if (!Number.isInteger(hours) || hours < 1 || hours > 20) return toast('Informe de 1 a 20 horas inteiras.', 'err');
   const members = [...attSelected].sort();
   if (!members.length) return toast('Selecione ao menos um membro.', 'err');
@@ -2305,8 +2324,9 @@ async function exportAttendance() {
   const admin = CU;
   button.disabled = true;
   try {
-    const range = GaiaAttendance.period(el('att-period').value, el('att-from').value,
-      el('att-to').value, ATT);
+    const range = el('att-period').value === 'cycle'
+      ? { start: annualYear() + '-01-01', end: annualYear() + '-12-31' }
+      : GaiaAttendance.period(el('att-period').value, el('att-from').value, el('att-to').value, ATT);
     const data = GaiaAttendance.report(ATT, M, range, cargoLabel);
     const ExcelJS = await loadAttendanceExcel();
     if (CU !== admin || !CU.isAdmin) return;
@@ -2333,40 +2353,41 @@ async function exportAttendance() {
 // ══════════════════════════════════════════════════════
 // HOURS
 // ══════════════════════════════════════════════════════
-function renderHours(){
-  const sorted=[...M].sort((a,b)=>(b.hours||0)-(a.hours||0));
-  const totalH=sorted.reduce((s,m)=>s+(m.hours||0),0), avgH=M.length?Math.round(totalH/M.length):0, atGoal=sorted.filter(m=>(m.hours||0)>=HG).length;
-  el('hours-content').innerHTML=`
-    <div class="grid g4" style="margin-bottom:16px">
-      <div class="card card-sm"><div class="cl">Total</div><div class="cv cv-sm" style="color:#bb86fc">${totalH}h</div></div>
-      <div class="card card-sm"><div class="cl">Média</div><div class="cv cv-sm" style="color:var(--accent)">${avgH}h</div></div>
-      <div class="card card-sm"><div class="cl">Meta atingida</div><div class="cv cv-sm" style="color:var(--green)">${atGoal}</div><div style="font-size:11px;color:var(--dim)">de ${M.length}</div></div>
-      <div class="card card-sm"><div class="cl">Meta do ciclo</div><div class="cv cv-sm" style="color:var(--orange)">${HG}h</div></div>
-    </div>
-    <div class="card">
-      ${sorted.map(m=>{const h=m.hours||0,pct=Math.min(100,Math.round(h/HG*100));let bc,bl;if(h>=HG){bc='hrs-ok';bl='✓ Meta';}else if(pct>=50){bc='hrs-warn';bl=pct+'%';}else{bc='hrs-low';bl=pct+'%';}
-      return `<div class="hrs-row"><div class="av" style="width:32px;height:32px">${avImg(m.name,m.color,32,!!onlineUsers[m.id])}</div><div class="hrs-bar-wrap"><div class="hrs-bar-lbl"><span style="font-size:12px;font-weight:500">${m.name}</span><span style="font-family:'DM Mono',monospace;font-size:12px;color:#bb86fc">${h}h/${HG}h</span></div><div class="hrs-bar"><div class="hrs-bar-fill" style="width:${pct}%"></div></div></div><span class="hrs-badge ${bc}">${bl}</span><button class="hrs-adj" onclick="openHrsAdj('${m.id}')">Ajustar ✎</button></div>`;}).join('')}
-    </div>
-    ${HL.length?`<div class="sec-hd" style="margin-top:18px"><div class="sec-title">📋 Histórico</div></div><div class="card">${[...HL].reverse().slice(0,20).map(l=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><div><span style="font-size:13px;font-weight:500">${esc(l.memberName)}</span><span style="font-size:11px;color:var(--dim);margin-left:8px">${esc(l.reason||'—')}</span></div><div style="text-align:right"><span style="font-family:'DM Mono',monospace;font-size:13px;color:${l.delta>0?'var(--green)':l.delta<0?'var(--red)':'var(--dim)'}">${l.delta>0?'+':''}${l.delta}h</span><div style="font-size:10px;color:var(--muted)">${GaiaAttendance.validDate(l.date) ? fmtDate(l.date) : '—'} · ${esc(l.by)}</div></div></div>`).join('')}</div>`:''}`;
-}
-function openHrsAdj(uid){const m=M.find(x=>x.id===uid);if(!m)return;el('ha-uid').value=uid;el('ha-name-lbl').textContent=`${m.name} · Horas atuais: ${m.hours||0}h`;el('ha-val').value=1;el('ha-reason').value='';openModal('modal-hrs-adj');}
+function renderHours(){ renderAnnual('hours-content', true); }
+function openHrsAdj(uid){const m=M.find(x=>x.id===uid);if(!m)return;el('ha-uid').value=uid;el('ha-name-lbl').dataset.year=annualYear();el('ha-name-lbl').textContent=`${m.name} · Ajuste do ciclo ${annualYear()} · Saldo acumulado: ${m.hours||0}h`;el('ha-val').value=1;el('ha-reason').value='';openModal('modal-hrs-adj');}
 async function applyHrsAdj() {
   if (!CU?.isAdmin) return;
   const adminId = CU.id;
   const uid = el('ha-uid').value, op = el('ha-op').value;
-  const val = parseInt(el('ha-val').value) || 0, reason = el('ha-reason').value.trim();
-  const date = GaiaAttendance.today();
+  const val = Number(el('ha-val').value), reason = el('ha-reason').value.trim();
+  const year = Number(el('ha-name-lbl').dataset.year);
+  const today = GaiaAttendance.today(), current = GaiaCycles.yearOf(today);
+  if (!reason || !Number.isSafeInteger(val) || val < 0 || !['add','sub','set'].includes(op) ||
+      !Number.isInteger(year) || year < 1000 || year > current)
+    return toast('Informe uma justificativa, operação e valor válidos para um ciclo vigente ou anterior.', 'err');
+  const date = year === current ? today : prompt('Data efetiva do ajuste (AAAA-MM-DD)', year + '-12-31');
+  if (date === null) return;
+  if (GaiaCycles.yearOf(date) !== year) return toast('Informe uma data válida do ciclo selecionado.', 'err');
+  const adjustmentId = DB.child('hoursLog').push().key, recordedAt = Date.now();
+  if (annualCycles[year]?.closedAt && !confirm('Registrar uma correção auditada no ciclo encerrado?'))
+    return;
   closeModal('modal-hrs-adj');
   try {
     const result = await DB.transaction(data => {
       const actor = data?.members?.find(m => m?.id === adminId && m.isAdmin);
       const target = data?.members?.find(m => m?.id === uid);
       if (!actor || !target) return;
+      if (actor.active === false || (data.annualCycles?.[year]?.closedAt && !annualCycles[year]?.closedAt)) return;
+      if ((data.hoursLog || []).some(log => log?.id === adjustmentId)) return data;
       const before = Number(target.hours) || 0;
-      const hours = op === 'add' ? before + val : Math.max(0, op === 'sub' ? before - val : val);
+      const annualBefore = GaiaCycles.report(data, year).rows.find(p => p.id === uid).hours;
+      const change = op === 'add' ? val : op === 'sub' ? -val : val - annualBefore;
+      const hours = before + change;
+      if (hours < 0 || annualBefore + change < 0) return;
       return { ...data, members: data.members.map(m => m?.id === uid ? { ...m, hours } : m),
         hoursLog: [...(data.hoursLog || []), { memberId: uid, memberName: target.name, op,
-          delta: hours - before, reason, date, by: actor.name }] };
+          id: adjustmentId, delta: change, reason, date, by: actor.name, byId: actor.id, recordedAt,
+          correction: Boolean(data.annualCycles?.[year]?.closedAt) }] };
     }, undefined, false);
     if (!result.committed) throw new Error('Ajuste cancelado');
     toast('Horas ajustadas!');
@@ -2375,13 +2396,6 @@ async function applyHrsAdj() {
     toast('Não foi possível ajustar as horas.', 'err');
   }
 }
-function saveHrsGoal(){HG=parseInt(el('goal-val').value)||20;closeModal('modal-hrs-goal');save();toast('Meta atualizada!');}
-function exportHoursCSV(){
-  let csv='Nome,Cargo,Horas,Meta,%,Status\n';
-  M.forEach(m=>{const h=m.hours||0,pct=Math.round(h/HG*100),st=h>=HG?'Meta atingida':pct>=50?'Em progresso':'Abaixo da meta';csv+=`"${m.name}","${cargoLabel(m.team)}",${h},${HG},${pct}%,"${st}"\n`;});
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`horas-gaia-${new Date().toISOString().split('T')[0]}.csv`;a.click();toast('CSV exportado!');
-}
-
 // ══════════════════════════════════════════════════════
 // SUBMISSIONS
 // ══════════════════════════════════════════════════════
@@ -2405,15 +2419,16 @@ function renderSubmissions(){
     </div>`).join('');
 }
 function reviewSub(id, action){
-  const s=S.find(x=>x.id===id);if(!s)return;
+  const s=S.find(x=>x.id===id);if(!CU?.isAdmin || !s || s.status !== 'pending')return;
+  if (annualCycles[GaiaCycles.currentYear()]?.closedAt) return toast('Ciclo encerrado.', 'warn');
   const fb=el('fb-'+id)?el('fb-'+id).value.trim():'';
-  s.status=action; s.adminFeedback=fb; s.reviewedBy=CU.name; s.reviewDate=new Date().toISOString().split('T')[0];
+  s.status=action; s.adminFeedback=fb; s.reviewedBy=CU.name; s.reviewDate=GaiaAttendance.today();
   const m=M.find(x=>x.id===s.memberId);
   if(action==='approved'){
     MP[s.memberId]=(MP[s.memberId]||0)+s.pts;
     if(m){
       m.hours=(m.hours||0)+(s.hours||0);
-      HL.push({memberId:s.memberId,memberName:m.name,op:'add',delta:s.hours||0,reason:`Tarefa aprovada: ${s.taskTitle}`,date:s.reviewDate,by:CU.name});
+      HL.push({id:'submission:'+s.id,memberId:s.memberId,memberName:m.name,op:'add',delta:s.hours||0,reason:`Tarefa aprovada: ${s.taskTitle}`,date:s.reviewDate,by:CU.name});
       if(ECFG.configured&&m.email){
         queuePortalEmail(ECFG.serviceId,ECFG.templateId,{to_email:m.email,to_name:m.name.split(' ')[0],notice_title:`Tarefa Aprovada! 🎉`,notice_body:`Sua entrega "${s.taskTitle}" foi aprovada! +${s.pts}pts e +${s.hours||0}h.${fb?'\n\nObs: '+fb:''}`,notice_type:'PONTUAÇÃO',portal_name:'Portal Gaia · UFTM'},ECFG.publicKey).catch(()=>{});
       }

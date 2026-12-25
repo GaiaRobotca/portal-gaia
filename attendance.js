@@ -46,7 +46,8 @@ const GaiaAttendance = (() => {
   function register(data, record) {
     if (!data?.members) return;
     const admin = data.members.find(m => m?.id === record.byId);
-    if (!admin?.isAdmin) return;
+    if (!admin?.isAdmin || admin.active === false || !validDate(record.date) ||
+        data.annualCycles?.[record.date.slice(0, 4)]?.closedAt) return;
     const attendance = data.attendance || [];
     if (attendance.some(a => a.id === record.id)) return data;
     const roster = new Map(data.members.filter(Boolean).map(m => [m.id, m]));

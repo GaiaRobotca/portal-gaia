@@ -242,7 +242,24 @@ async function run() {
     assert.equal(await member.locator('#att-form').isVisible(), false);
     await member.evaluate(() => exportAttendance());
     assert.equal(await member.evaluate(() => !!excelWriter), false);
-    console.log('PASS: timer, Firebase updates, drafts, retry, simultaneous admins, XLSX and responsive UI.');
+    await desktop.evaluate(() => goPage('hours', el('nav-hours')));
+    assert.ok((await desktop.locator('#hours-content').innerText()).includes('Retrospectiva GAIA 2026'));
+    const newWorkbook = desktop.waitForEvent('download');
+    await desktop.getByRole('button', { name: 'Baixar Excel do ciclo' }).click();
+    const annualFile = await newWorkbook;
+    assert.equal(annualFile.suggestedFilename(), 'GAIA_Ciclo_2026.xlsx');
+    const annualBook = new ExcelJS.Workbook();
+    await annualBook.xlsx.readFile(await annualFile.path());
+    assert.equal(annualBook.worksheets.length, 6);
+    await desktop.locator('#hours-content select').first().selectOption('2027');
+    assert.ok((await desktop.locator('#hours-content').innerText()).includes('Ciclo GAIA 2027'));
+
+    await mobile.evaluate(() => goPage('calendar', el('nav-calendar')));
+    await mobile.locator('#cal-filters select').selectOption('academico');
+    assert.ok((await mobile.locator('#upcoming-events').innerText()).includes('Acadêmico UFTM'));
+    await mobile.locator('#cal-filters select').selectOption('reuniao');
+    assert.equal(await mobile.locator('#cal-academic').isVisible(), false);
+    console.log('PASS: attendance timer, concurrent writes, annual Excel, year selector and mobile calendar.');
     console.log(output);
   } finally {
     await browser.close();
