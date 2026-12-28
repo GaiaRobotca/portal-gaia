@@ -51,3 +51,31 @@ test('report counts distinct IDs and records, includes legacy attendees and excl
   assert.equal(data.details.length, 3);
   assert.deepEqual(report([outside], roster, bounds, String), { summary: [], details: [], activities: [] });
 });
+
+test('inactive participant retains history and cannot receive new attendance hours', () => {
+  const data = {members: [{id:'a',isAdmin:true}, {id:'m',name:'M',hours:7}]};
+  const record = {id:'old',date:'2026-02-01',byId:'a',members:['m'],hours:2};
+  const saved = register(data, record);
+  saved.members[1].active = false;
+  const snapshot = structuredClone(saved);
+  assert.equal(register(saved, {...record,id:'new',members:['a','m']}), undefined);
+  assert.deepEqual(saved, snapshot);
+  assert.equal(saved.members[1].hours, 9);
+  assert.deepEqual(saved.attendance[0].members, ['m']);
+});
+
+test('admin lists separate former members and preserve the displayed balance', () => {
+  const html = require('node:fs').readFileSync(require.resolve('../index.html'), 'utf8');
+  const panel = {};
+  const empty = () => '';
+  const context = { M:[{id:'a',name:'Atual'}, {id:'b',name:'Anterior',active:false,hours:19}],
+    MP:{}, onlineUsers:{}, el:()=>panel, cargoColor:empty, cargoTag:empty, avImg:empty };
+  require('node:vm').runInNewContext(html.match(/function activeMembers.*$/m)[0] + '\n' +
+    html.match(/function filterMembers[\s\S]*?^}/m)[0], context);
+  context.filterMembers('all');
+  assert.match(panel.innerHTML, /Atual/);
+  assert.doesNotMatch(panel.innerHTML, /Anterior/);
+  context.filterMembers('former');
+  assert.match(panel.innerHTML, /Anterior.*Ex-membro[\s\S]*19h/);
+  assert.doesNotMatch(panel.innerHTML, /Atual/);
+});

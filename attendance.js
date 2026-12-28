@@ -52,7 +52,7 @@ const GaiaAttendance = (() => {
     if (attendance.some(a => a.id === record.id)) return data;
     const roster = new Map(data.members.filter(Boolean).map(m => [m.id, m]));
     const memberIds = [...new Set(record.members)];
-    if (!memberIds.length || memberIds.some(id => !roster.has(id))) return;
+    if (!memberIds.length || memberIds.some(id => !roster.has(id) || roster.get(id).active === false)) return;
     const participants = memberIds.map(id => {
       const m = roster.get(id);
       return { id, name: m.name, team: m.team || '', role: m.role || '' };

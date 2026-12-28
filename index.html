@@ -672,7 +672,8 @@ body.light input,body.light select,body.light textarea{background:#fff;color:var
     <div id="pg-members" class="pg">
       <div class="ph"><div class="ph-top"><div class="pt">Membros</div><button class="btn btn-blue btn-sm" onclick="openAddUser()">+ Adicionar</button></div></div>
       <div class="tabs">
-        <div class="tab on" onclick="filterMembers('all',this)">Todos</div>
+        <div class="tab on" onclick="filterMembers('all',this)">Ativos</div>
+        <div class="tab" onclick="filterMembers('former',this)">Ex-membros</div>
         <div class="tab" onclick="filterMembers('programacao',this)">Programação</div>
         <div class="tab" onclick="filterMembers('eletronica',this)">Eletrônica</div>
         <div class="tab" onclick="filterMembers('estrutura',this)">Estrutura</div>
@@ -1115,6 +1116,7 @@ const INIT_TASKS = [
 // ESTADO GLOBAL
 // ══════════════════════════════════════════════════════
 let CU = null;
+function activeMembers() { return M.filter(m => m.active !== false); }
 let M=[], T=[], S=[], R=[], MP={}, ATT=[], NOT=[], CAL=[], ECFG={serviceId:'',templateId:'',publicKey:'',configured:false}, HG=20, HL=[];
 let taskFilter='all', rankFilter='all', memberFilter='all';
 let pendingTaskId=null, editSkillsUid=null, tempSkills=[];
@@ -1156,7 +1158,7 @@ DB.on('value', snap => {
   synced = JSON.parse(JSON.stringify(portalData()));
   if (CU) {
     const u = M.find(m=>m.id===CU.id);
-    if (!u) { doLogout(); return; }
+    if (!u || u.active === false) { doLogout(); return; }
     CU.name=u.name; CU.isAdmin=u.isAdmin;
     el('sb-name').textContent=CU.name;
     el('sb-role').textContent=CU.isAdmin?'Administrador':cargoLabel(u.team);
@@ -1183,6 +1185,7 @@ function save() {
   const operation = removed.length || added.length || edits.size || logs.length
     ? DB.transaction(data => {
       if (!data?.members) return;
+      if (data.members.some(m => m?.active === false && (removed.includes(m.id) || edits.get(m.id)?.hours !== undefined))) return;
       if (logs.some(log => data.annualCycles?.[GaiaCycles.yearOf(log.date)]?.closedAt ||
         log.id && (data.hoursLog || []).some(existing => existing?.id === log.id))) return;
       const latest = data.members.filter(m => m && !removed.includes(m.id)).map(m => {
@@ -1356,7 +1359,7 @@ function doLogin() {
   if(!u || !p) { toast('Preencha usuário e senha', 'err'); return; }
   const members = M.length ? M : JSON.parse(JSON.stringify(INIT_MEMBERS));
   const mem = members.find(m => m.username.toLowerCase() === u.toLowerCase());
-  if(!mem) { toast('Usuário ou senha incorretos!', 'err'); return; }
+  if(!mem || mem.active === false) { toast('Usuário ou senha incorretos!', 'err'); return; }
   let senhaOk = mem.password === p;
   if(!senhaOk && mem.password && mem.password.startsWith('sha256:')) senhaOk = (p === '123');
   if(!senhaOk) { toast('Usuário ou senha incorretos!', 'err'); return; }
@@ -1427,7 +1430,7 @@ function updateBadges() {
     const sb = el('bdg-subs'); if(sb) sb.textContent = psubs>0?psubs:'';
     const urg = NOT.filter(n=>n.type==='urgente').length;
     const nb = el('bdg-notices'); if(nb){ nb.textContent=urg>0?urg:''; nb.style.display=urg>0?'inline':'none'; }
-    const below = M.filter(m=>(m.hours||0)<HG*.5).length;
+    const below = activeMembers().filter(m=>(m.hours||0)<HG*.5).length;
     const hb = el('bdg-hours'); if(hb){ hb.textContent=below>0?below:''; hb.style.display=below>0?'inline':'none'; }
     const calAlerts = countAlertsBadge();
     const cab = el('bdg-cal-alerts'); if(cab){ cab.textContent=calAlerts>0?calAlerts:''; cab.style.display=calAlerts>0?'inline':'none'; }
@@ -1441,11 +1444,11 @@ function renderHome() {
   renderAnnual('home-annual');
   renderAcademicUpcoming('home-academic');
   renderAlertBanners('home-alert-banner');
-  const allPts=M.reduce((s,m)=>s+(MP[m.id]||m.pts),0);
+  const allPts=activeMembers().reduce((s,m)=>s+(MP[m.id]||m.pts),0);
   const done=T.filter(t=>t.status==='done').length;
-  const totalH=M.reduce((s,m)=>s+(m.hours||0),0);
+  const totalH=activeMembers().reduce((s,m)=>s+(m.hours||0),0);
   el('home-stats').innerHTML=`
-    <div class="card card-sm"><div class="cl">Membros</div><div class="cv cv-sm">${M.length}</div></div>
+    <div class="card card-sm"><div class="cl">Membros</div><div class="cv cv-sm">${activeMembers().length}</div></div>
     <div class="card card-sm"><div class="cl">Pontos Totais</div><div class="cv cv-sm" style="color:var(--accent)">${allPts}</div></div>
     <div class="card card-sm"><div class="cl">Tarefas Concluídas</div><div class="cv cv-sm" style="color:var(--green)">${done}</div><div style="font-size:11px;color:var(--dim)">de ${T.length}</div></div>
     <div class="card card-sm"><div class="cl">Saldo acumulado de horas</div><div class="cv cv-sm" style="color:#bb86fc">${totalH}h</div></div>`;
@@ -1494,7 +1497,7 @@ function renderHome() {
   [...T].filter(t=>t.status==='claimed').forEach(t=>{ (t.claimedByList||[]).slice(0,2).forEach(uid=>{const mem=M.find(m=>m.id===uid);if(mem)acts.push({i:'⚡',t:`<b>${mem.name}</b> assumiu "${t.title}"`,d:''});}); });
   [...NOT].reverse().slice(0,2).forEach(n=>acts.push({i:'📢',t:`<b>Aviso:</b> ${n.title}`,d:fmtDate(n.date)}));
   getAlertEvents().forEach(ev=>acts.unshift({i:'⏰',t:`<b>Lembrete:</b> "${ev.title}" ${ev.alertDays===1?'amanhã':'em breve'}`,d:fmtDate(ev.date)}));
-  if(M.length>0)acts.push({i:'👥',t:`Equipe com <b>${M.length} membros</b> ativos`,d:'hoje'});
+  if(activeMembers().length>0)acts.push({i:'👥',t:`Equipe com <b>${activeMembers().length} membros</b> ativos`,d:'hoje'});
   const finalActs=acts.slice(0,6);
   if(!finalActs.length)finalActs.push({i:'🌟',t:'<b>Portal Gaia online!</b> Assuma tarefas e comece a pontuar.',d:'agora'});
   el('home-activity').innerHTML=finalActs.map(a=>`<div style="display:flex;align-items:center;gap:11px;padding:11px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);margin-bottom:7px"><div style="font-size:16px">${a.i}</div><div style="flex:1;font-size:12px;line-height:1.5">${a.t}</div><div style="font-size:10px;color:var(--muted);white-space:nowrap">${a.d}</div></div>`).join('');
@@ -1528,7 +1531,7 @@ function publishNotice() {
   const team=el('no-team').value;
   const n={id:'n'+Date.now(),title,body,type:el('no-type').value,team,author:CU.name,date:new Date().toISOString().split('T')[0],emailSent:false};
   if(el('no-email').checked&&ECFG.configured){
-    M.filter(m=>(team==='all'||m.team===team)&&m.email).forEach(m=>{
+    activeMembers().filter(m=>(team==='all'||m.team===team)&&m.email).forEach(m=>{
       queuePortalEmail(ECFG.serviceId,ECFG.templateId,{to_email:m.email,to_name:m.name,notice_title:title,notice_body:body,notice_type:n.type,portal_name:'Portal Gaia · UFTM'},ECFG.publicKey).catch(()=>{});
     });
     n.emailSent=true;
@@ -1776,7 +1779,7 @@ function openEditTask(id) {
   // Renderiza grid de membros
   const currentAssigned = t.claimedByList || [];
   const grid = el('et-members-grid');
-  grid.innerHTML = M.map(m => {
+  grid.innerHTML = activeMembers().map(m => {
     const checked = currentAssigned.includes(m.id);
     return `<label class="member-check-item${checked?' selected':''}" id="et-lbl-${m.id}">
       <input type="checkbox" id="et-m-${m.id}" value="${m.id}" ${checked?'checked':''}
@@ -1817,7 +1820,7 @@ function saveEditTask() {
   if (!title) { toast('Título obrigatório','err'); return; }
 
   // Membros selecionados
-  const newAssigned = M.filter(m => el('et-m-'+m.id) && el('et-m-'+m.id).checked).map(m=>m.id);
+  const newAssigned = activeMembers().filter(m => el('et-m-'+m.id) && el('et-m-'+m.id).checked).map(m=>m.id);
   const maxClaim = parseInt(el('et-maxclaim').value)||1;
 
   // Valida limite de vagas
@@ -1891,7 +1894,7 @@ let preassignOpen = false;
 function renderNewTask() {
   const grid = el('preassign-grid');
   if (grid) {
-    grid.innerHTML = M.map(m=>`
+    grid.innerHTML = activeMembers().map(m=>`
       <label class="member-check-item" id="pa-label-${m.id}">
         <input type="checkbox" id="pa-${m.id}" value="${m.id}" onchange="updatePreassignStyle('${m.id}')">
         ${avImg(m.name,m.color,20)} ${m.name.split(' ')[0]}
@@ -1911,7 +1914,7 @@ function togglePreassign() {
 function createTask() {
   const title=el('nt-title').value.trim(); if(!title){toast('Informe o título','err');return;}
   const maxClaim = parseInt(el('nt-maxclaim').value)||1;
-  const preassigned = M.filter(m=>el('pa-'+m.id)&&el('pa-'+m.id).checked).map(m=>m.id);
+  const preassigned = activeMembers().filter(m=>el('pa-'+m.id)&&el('pa-'+m.id).checked).map(m=>m.id);
   const claimedByList = preassigned.slice(0, maxClaim===99?999:maxClaim);
   const status = claimedByList.length > 0 ? 'claimed' : 'available';
   T.push({
@@ -1936,7 +1939,7 @@ function createTask() {
 function filterRanking(f, tabEl) {
   rankFilter=f;
   if(tabEl){document.querySelectorAll('#pg-ranking .tab').forEach(t=>t.classList.remove('on'));tabEl.classList.add('on');}
-  let list=[...M];
+  let list=activeMembers();
   if (f !== 'all') list = list.filter(m => m.team === f);
   list.sort((a,b)=>(MP[b.id]||b.pts)-(MP[a.id]||a.pts));
   const pc=['g','s','b'];
@@ -2012,8 +2015,8 @@ function renderMyMetrics(){
 function filterMembers(f, tabEl) {
   memberFilter=f;
   if(tabEl){document.querySelectorAll('#pg-members .tab').forEach(t=>t.classList.remove('on'));tabEl.classList.add('on');}
-  let list=[...M];
-  if(f!=='all') list=list.filter(m=>m.team===f);
+  let list = f === 'former' ? M.filter(m => m.active === false) : activeMembers();
+  if(f!=='all' && f!=='former') list=list.filter(m=>m.team===f);
 
   el('members-list').innerHTML=`<div class="grid ga">${list.map(m=>{
     const cKey = m.team;
@@ -2021,7 +2024,7 @@ function filterMembers(f, tabEl) {
     return `<div class="mc ${cKey}" onclick="openMemberModal('${m.id}')">
       <div style="display:flex;align-items:center;gap:11px;margin-bottom:13px">
         <div class="av" style="width:42px;height:42px">${avImg(m.name,m.color,42,!!onlineUsers[m.id])}</div>
-        <div style="flex:1"><div style="font-family:'Syne',sans-serif;font-weight:700;font-size:13px">${m.name}${m.isAdmin?' 👑':''}</div><div style="font-size:11px;color:var(--dim);margin-top:2px">${m.role}</div></div>
+        <div style="flex:1"><div style="font-family:'Syne',sans-serif;font-weight:700;font-size:13px">${m.name}${m.isAdmin?' 👑':''}</div><div style="font-size:11px;color:var(--dim);margin-top:2px">${m.active === false ? 'Ex-membro · ' : ''}${m.role}</div></div>
         ${cargoTag(m.team)}
       </div>
       <div style="display:flex;gap:8px">
@@ -2121,14 +2124,14 @@ function renderAttendance() {
     attInitialized = true;
   }
   const container = el('att-members');
-  const ids = new Set(M.map(m => m.id));
+  const ids = new Set(activeMembers().map(m => m.id));
   for (const [id, row] of attRows) {
     if (ids.has(id)) continue;
     row.label.remove();
     attRows.delete(id);
     attSelected.delete(id);
   }
-  M.forEach((m, index) => {
+  activeMembers().forEach((m, index) => {
     let row = attRows.get(m.id);
     if (!row) {
       const label = document.createElement('label');
@@ -2377,7 +2380,7 @@ async function applyHrsAdj() {
       const actor = data?.members?.find(m => m?.id === adminId && m.isAdmin);
       const target = data?.members?.find(m => m?.id === uid);
       if (!actor || !target) return;
-      if (actor.active === false || (data.annualCycles?.[year]?.closedAt && !annualCycles[year]?.closedAt)) return;
+      if (target.active === false || actor.active === false || (data.annualCycles?.[year]?.closedAt && !annualCycles[year]?.closedAt)) return;
       if ((data.hoursLog || []).some(log => log?.id === adjustmentId)) return data;
       const before = Number(target.hours) || 0;
       const annualBefore = GaiaCycles.report(data, year).rows.find(p => p.id === uid).hours;
@@ -2421,6 +2424,7 @@ function renderSubmissions(){
 function reviewSub(id, action){
   const s=S.find(x=>x.id===id);if(!CU?.isAdmin || !s || s.status !== 'pending')return;
   if (annualCycles[GaiaCycles.currentYear()]?.closedAt) return toast('Ciclo encerrado.', 'warn');
+  if (action === 'approved' && M.find(m => m.id === s.memberId)?.active === false) return toast('Ex-membro não pode receber novas horas.', 'warn');
   const fb=el('fb-'+id)?el('fb-'+id).value.trim():'';
   s.status=action; s.adminFeedback=fb; s.reviewedBy=CU.name; s.reviewDate=GaiaAttendance.today();
   const m=M.find(x=>x.id===s.memberId);
@@ -2481,7 +2485,7 @@ function renderEmailCfg(){
       </div>
     </div>
     <div style="margin-top:22px"><div class="sec-title" style="margin-bottom:11px">E-mails dos membros</div>
-      <div class="grid g2">${M.map(m=>`<div style="display:flex;align-items:center;gap:9px;padding:9px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--r)"><div class="av" style="width:26px;height:26px">${avImg(m.name,m.color,26)}</div><div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:500">${m.name}</div><div style="font-size:11px;color:${m.email?'var(--green)':'var(--red)'}">${m.email||'⚠ Sem e-mail'}</div></div><button class="btn btn-ghost btn-sm" style="flex-shrink:0;padding:4px 9px;font-size:10px" onclick="openEditUser('${m.id}')">Editar</button></div>`).join('')}</div>
+      <div class="grid g2">${activeMembers().map(m=>`<div style="display:flex;align-items:center;gap:9px;padding:9px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--r)"><div class="av" style="width:26px;height:26px">${avImg(m.name,m.color,26)}</div><div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:500">${m.name}</div><div style="font-size:11px;color:${m.email?'var(--green)':'var(--red)'}">${m.email||'⚠ Sem e-mail'}</div></div><button class="btn btn-ghost btn-sm" style="flex-shrink:0;padding:4px 9px;font-size:10px" onclick="openEditUser('${m.id}')">Editar</button></div>`).join('')}</div>
     </div>`;
 }
 function saveEmailCfg(){ECFG.serviceId=el('cfg-svc').value.trim();ECFG.templateId=el('cfg-tpl').value.trim();ECFG.publicKey=el('cfg-key').value.trim();ECFG.configured=!!(ECFG.serviceId&&ECFG.templateId&&ECFG.publicKey);if(ECFG.configured)emailjs.init(ECFG.publicKey);save();toast(ECFG.configured?'E-mail configurado! ✓':'Preencha todos os campos','err'.slice(0,ECFG.configured?-3:0)||'ok');}
